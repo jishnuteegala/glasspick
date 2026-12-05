@@ -79,11 +79,13 @@ Configure these deployment variables:
 - `VITE_X_IMPORT_ENABLED=true` (required at build time): exposes the optional import controls. Leave it unset on the public hosted deployment to keep that build paste-only.
 - `X_BEARER_TOKEN` (required on the Worker at runtime): a server-side access token accepted by the selected X API endpoints. Add it as an encrypted Worker secret. Never use a `VITE_` prefix or expose it to browser code. Official X documentation currently conflicts on whether liking-users accepts app-only authentication, so liker imports may require a user-context token for the operator's X app.
 - `ALLOWED_ORIGIN` (optional): one additional exact origin, such as `https://preview.example.com`, allowed to call the function. Requests from the function's own origin are allowed by default. Do not include a path or trailing slash.
+- `CF_ACCESS_TEAM_DOMAIN` (required on the Worker at runtime): the Cloudflare Access team issuer, either as `team.cloudflareaccess.com` or `https://team.cloudflareaccess.com`.
+- `CF_ACCESS_AUDIENCE` (required on the Worker at runtime): the audience tag of the deny-by-default Access self-hosted application protecting the organiser hostname.
 
 Create an X developer project whose approved use case covers giveaway entrant retrieval and enable the required read endpoints.
 In the Cloudflare dashboard, create a Worker, connect the `jishnuteegala/glasspick` GitHub repository under **Settings > Builds**, set the root directory to `worker`, and let Cloudflare deploy it from Git pushes.
 Set `X_BEARER_TOKEN` as an encrypted Worker secret, replace the checked-in rate-limit `namespace_id`, and configure a same-origin route on an organiser-only hostname.
-Protect the entire organiser hostname with a deny-by-default Cloudflare Access self-hosted application before enabling the Worker route or `VITE_X_IMPORT_ENABLED`; this lets the browser establish its Access session normally and prevents a direct unprotected Worker origin.
+Protect the entire organiser hostname with a deny-by-default Cloudflare Access self-hosted application before enabling the Worker route or `VITE_X_IMPORT_ENABLED`; this lets the browser establish its Access session normally. The Worker independently validates the Access JWT issuer, audience, expiry, and RS256 signature before using the X token, so a direct request without a valid Access assertion receives `401` even if a route is exposed by mistake.
 This repository's GitHub Actions test the Worker but do not deploy it; no Cloudflare API token or deployment secret belongs in GitHub.
 Self-hosters who prefer another deployment system can use `worker/src/index.ts` and `worker/wrangler.jsonc` with Cloudflare's supported tooling.
 
@@ -103,7 +105,7 @@ Known limitations:
 - A successful import proves neither eligibility nor completeness. It only fills the same editable entrant list that is committed by GlassPick.
 - An unchanged import can be downloaded as a separate credential-free source receipt tied to the canonical entrant-list hash and commitment hash. The receipt records provenance but is not part of the v2 proof and does not make the X list complete or cryptographically verified.
 
-Troubleshooting: a `503` means `X_BEARER_TOKEN` or the `X_IMPORT_RATE_LIMITER` binding is absent; a generic browser failure can mean the origin does not match the deployment or `ALLOWED_ORIGIN`; a `429` means the Worker's Cloudflare limiter fired, while X throttling appears in a partial preview. Check Worker logs and the X Developer Console without logging the bearer token or raw authorization headers.
+Troubleshooting: a `503` means `X_BEARER_TOKEN`, Cloudflare Access validation, or the `X_IMPORT_RATE_LIMITER` binding is absent; a `401` means the Cloudflare Access assertion is missing or invalid; a generic browser failure can mean the origin does not match the deployment or `ALLOWED_ORIGIN`; a `429` means the Worker's Cloudflare limiter fired, while X throttling appears in a partial preview. Check Worker logs and the X Developer Console without logging the bearer token or raw authorization headers.
 
 X may change pricing, endpoint access, retention/display requirements, or policy without notice. Operators are responsible for maintaining an approved use case, a suitable privacy notice, platform-policy compliance, and legal giveaway rules. In particular, X's Developer Policy restricts credential sharing, redistribution and retention of X content, and pay-to-engage use cases; an incentive tied to likes, reposts, or replies may be prohibited. Review [the research notes](docs/x-api-research.md) and current official policy before deployment.
 
