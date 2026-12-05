@@ -58,6 +58,8 @@ describe("weighted entries", () => {
     ])
     expect(() => parseEntries(`bad${String.fromCharCode(0xd800)}name`, false)).toThrow("unpaired Unicode surrogates")
     expect(() => parseEntries("bad\u0000name", false)).toThrow("control characters")
+    const many = Array.from({ length: 10001 }, (_, index) => `entrant${index}`).join("\n")
+    expect(() => parseEntries(many, false)).toThrow("Entrant count cannot exceed 10000")
   })
 })
 
@@ -76,6 +78,18 @@ describe("v2 draw", () => {
     expect(record.seed).toBe("554489ec27b779e224622b09b09e68574a3672dcbd59d13f0ed939513b105d14")
     expect(record.winners.map((entry) => entry.name)).toEqual(["carol", "bob"])
     expect(record.alternates.map((entry) => entry.name)).toEqual(["dave"])
+  })
+
+  it("rejects excessive winner counts before selection", async () => {
+    await expect(
+      createCommitment({
+        entries: parseEntries("alice\nbob", false),
+        winnerCount: 1001,
+        alternateCount: 0,
+        nonce: NONCE,
+        round: 1,
+      }),
+    ).rejects.toThrow("Winner count must be an integer from 1 to 1000")
   })
 
   it("matches every accepted digest, ticket, changed range, and selection in the frozen vector", async () => {

@@ -5,6 +5,10 @@ export const CHAIN_HASH =
 export const ALGORITHM = "virtual-tickets-v1" as const
 export const MAX_WEIGHT = 100_000
 export const MAX_TOTAL_WEIGHT = 1_000_000
+export const MAX_ENTRANTS = 10_000
+export const MAX_WINNERS = 1_000
+
+export class InputLimitError extends Error {}
 
 export interface WeightedEntry {
   name: string
@@ -102,6 +106,9 @@ export function parseEntries(raw: string, weighted: boolean): WeightedEntry[] {
       throw new Error(`Total weight cannot exceed ${MAX_TOTAL_WEIGHT}`)
     }
     entries.push({ name: canonical, weight })
+    if (entries.length > MAX_ENTRANTS) {
+      throw new InputLimitError(`Entrant count cannot exceed ${MAX_ENTRANTS}`)
+    }
   }
   return entries.sort((a, b) => compareUtf8(a.name, b.name))
 }
@@ -111,8 +118,8 @@ export function canonicalEntries(entries: WeightedEntry[]): string {
 }
 
 function assertCounts(entrantCount: number, winnerCount: number, alternateCount: number) {
-  if (!Number.isSafeInteger(winnerCount) || winnerCount < 1) {
-    throw new Error("Winner count must be a positive integer")
+  if (!Number.isSafeInteger(winnerCount) || winnerCount < 1 || winnerCount > MAX_WINNERS) {
+    throw new InputLimitError(`Winner count must be an integer from 1 to ${MAX_WINNERS}`)
   }
   if (!Number.isSafeInteger(alternateCount) || alternateCount < 0 || alternateCount > 5) {
     throw new Error("Alternate count must be an integer from 0 to 5")
