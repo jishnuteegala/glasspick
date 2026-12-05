@@ -1,4 +1,4 @@
-import { createCommitment, parsePending, type PendingDraw } from "./draw"
+import { InputLimitError, createCommitment, parsePending, type PendingDraw } from "./draw"
 import { withDrawStateLock } from "./draw-state-lock"
 
 export const PENDING_KEY = "glasspick-pending-v2"
@@ -17,7 +17,8 @@ export async function restorePendingValue(raw: string | null): Promise<PendingDr
       throw new Error("Stored commitment does not match its inputs")
     }
     return pending
-  } catch {
+  } catch (caught) {
+    if (caught instanceof InputLimitError) throw caught
     throw new Error("The saved commitment was invalid and has been discarded. Create a new commitment.")
   }
 }
@@ -28,7 +29,7 @@ export async function restorePending(storage: PendingStorage): Promise<PendingDr
     raw = storage.getItem(PENDING_KEY)
     return await restorePendingValue(raw)
   } catch (caught) {
-    if (raw !== null) {
+    if (raw !== null && !(caught instanceof InputLimitError)) {
       const invalid = raw
       await withDrawStateLock(() => {
         try { if (storage.getItem(PENDING_KEY) === invalid) storage.removeItem(PENDING_KEY) } catch { /* The invalid value still must not be used. */ }

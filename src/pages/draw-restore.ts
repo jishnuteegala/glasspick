@@ -1,4 +1,4 @@
-import { canonicalEntries, parseRecord, verifyDraw, type DrawRecord, type PendingDraw } from "../engine/draw"
+import { InputLimitError, canonicalEntries, parseRecord, verifyDraw, type DrawRecord, type PendingDraw } from "../engine/draw"
 import { sha256Hex } from "../engine/hash"
 import { PENDING_KEY, restorePendingValue } from "../engine/pending"
 import { validateXProvenanceReceipt, type XProvenanceReceipt } from "../x-integration"
@@ -31,12 +31,15 @@ export async function restoreDrawState(storage: RestoreStorage, xImportEnabled: 
   try {
     record = parseRecord(JSON.parse(rawRecord ?? "null") as unknown)
     if (!(await verifyDraw(record)).ok) throw new Error("Stored record failed verification")
-  } catch { record = null; markStale(RECORD_KEY, rawRecord) }
+  } catch (caught) {
+    record = null
+    if (!(caught instanceof InputLimitError)) markStale(RECORD_KEY, rawRecord)
+  }
   let pending: PendingDraw | null = null
   let pendingError: unknown = null
   try { pending = await restorePendingValue(rawPending) }
   catch (caught) {
-    markStale(PENDING_KEY, rawPending)
+    if (!(caught instanceof InputLimitError)) markStale(PENDING_KEY, rawPending)
     if (!record) pendingError = caught
   }
   if (record) { markStale(PENDING_KEY, rawPending); pending = null }

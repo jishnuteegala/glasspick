@@ -74,6 +74,19 @@ describe("draw state restoration", () => {
     expect(storage.keys()).toEqual([])
   })
 
+  it("keeps a stored record or pending draw that exceeds the input safety cap", async () => {
+    const record = await completedRecord()
+    record.entries = Array.from({ length: 1002 }, (_, index) => ({ name: `entrant${String(index).padStart(4, "0")}`, weight: 1 }))
+    record.entrantCount = record.entries.length
+    record.winnerCount = 1001
+    const commitmentData = { version: record.version, chainHash: record.chainHash, algorithm: record.algorithm, entries: record.entries, entrantCount: record.entrantCount, totalWeight: record.totalWeight, winnerCount: record.winnerCount, alternateCount: record.alternateCount, nonce: record.nonce, round: record.round, commitmentHash: record.commitmentHash }
+    const pending = { envelopeVersion: 1, commitment: commitmentData }
+    const storage = memoryStorage({ [RECORD_KEY]: JSON.stringify(record), [PENDING_KEY]: JSON.stringify(pending) })
+    const restored = await restoreDrawState(storage, false, () => true)
+    expect(restored?.record).toBeNull()
+    expect(storage.keys()).toEqual([RECORD_KEY, PENDING_KEY])
+  })
+
   it("discards stored provenance when the importer flag is disabled", async () => {
     const storage = memoryStorage({
       [PENDING_KEY]: JSON.stringify({ envelopeVersion: 1, commitment: await commitment() }),
