@@ -4,6 +4,8 @@ interface Env {
   X_BEARER_TOKEN?: string
   ALLOWED_ORIGIN?: string
   X_IMPORT_RATE_LIMITER?: RateLimiter
+  CF_ACCESS_TEAM_DOMAIN?: string
+  CF_ACCESS_AUDIENCE?: string
 }
 
 interface RateLimiter {
@@ -73,6 +75,86 @@ function json(origin: string, status: number, body: unknown, extra?: Record<stri
 
 function clientKey(request: Request) {
   return request.headers.get("cf-connecting-ip") ?? "unknown"
+}
+
+type AccessVerifier = (request: Request, env: Env, fetcher: Fetcher) => Promise<boolean>
+
+function base64UrlBytes(value: string) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/")
+  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4)
+  const text = atob(padded)
+  return Uint8Array.from(text, (character) => character.charCodeAt(0))
+}
+
+function base64UrlJson(value: string): Record<string, unknown> | null {
+  try {
+    const bytes = base64UrlBytes(value)
+    const parsed = JSON.parse(new TextDecoder().decode(bytes))
+    return object(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function accessIssuer(teamDomain: string) {
+  const trimmed = teamDomain.trim().replace(/\/$/, "")
+  if (!trimmed) return null
+  const withScheme = trimmed.startsWith("https://") ? trimmed : `https://${trimmed}`
+  try {
+    const url = new URL(withScheme)
+    if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash) return null
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+function accessToken(request: Request) {
+  const header = request.headers.get("cf-access-jwt-assertion")
+  if (header) return header
+  const cookie = request.headers.get("cookie")
+  if (!cookie) return null
+  for (const part of cookie.split(";")) {
+    const [name, ...value] = part.trim().split("=")
+    if (name === "CF_Authorization") return value.join("=")
+  }
+  return null
+}
+
+async function verifyCloudflareAccess(request: Request, env: Env, fetcher: Fetcher) {
+  const issuer = accessIssuer(env.CF_ACCESS_TEAM_DOMAIN ?? "")
+  const audience = env.CF_ACCESS_AUDIENCE?.trim()
+  if (!issuer || !audience) throw new Error("access-not-configured")
+  const token = accessToken(request)
+  if (!token) return false
+  const parts = token.split(".")
+  if (parts.length !== 3) return false
+  const [encodedHeader, encodedPayload, encodedSignature] = parts
+  const header = base64UrlJson(encodedHeader!)
+  const payload = base64UrlJson(encodedPayload!)
+  if (!header || !payload || header.alg !== "RS256" || typeof header.kid !== "string") return false
+  if (payload.iss !== issuer) return false
+  const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
+  if (!audiences.includes(audience)) return false
+  const now = Math.floor(Date.now() / 1000)
+  if (typeof payload.exp !== "number" || payload.exp <= now) return false
+  if (payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf > now)) return false
+
+  const certificates = await fetcher(`${issuer}/cdn-cgi/access/certs`)
+  if (!certificates.ok) return false
+  const jwks = await certificates.json() as { keys?: unknown }
+  const keys = object(jwks) && Array.isArray(jwks.keys) ? jwks.keys : []
+  const key = keys.find((candidate) => object(candidate) && candidate.kty === "RSA" && candidate.kid === header.kid)
+  if (!object(key)) return false
+  const cryptoKey = await crypto.subtle.importKey(
+    "jwk",
+    key as JsonWebKey,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["verify"],
+  )
+  const data = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`)
+  return crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, base64UrlBytes(encodedSignature!), data)
 }
 
 async function delay(milliseconds: number, signal: AbortSignal) {
@@ -312,14 +394,23 @@ async function importSource(source: XSource, postId: string, token: string, fetc
   return { handles, result: { source, fetched: handles.length, pages, complete, limited: source === "likes" || source === "replies" || !complete, unavailable, ...(note ? { note } : {}) } }
 }
 
-export async function handleXEntrants(request: Request, env: Env, fetcher: Fetcher = fetch) {
+export async function handleXEntrants(request: Request, env: Env, fetcher: Fetcher = fetch, verifyAccess: AccessVerifier = verifyCloudflareAccess) {
   const origin = corsOrigin(request, env.ALLOWED_ORIGIN)
   if (!origin) return new Response(null, { status: 403 })
   if (new URL(request.url).pathname !== "/api/x/entrants") return json(origin, 404, { error: "Not found" })
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(origin, { "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" }) })
   if (request.method !== "POST") return json(origin, 405, { error: "Method not allowed" }, { allow: "POST, OPTIONS" })
+  if (!env.CF_ACCESS_TEAM_DOMAIN || !env.CF_ACCESS_AUDIENCE) return json(origin, 503, { error: "Cloudflare Access validation is not configured" })
   if (!env.X_BEARER_TOKEN) return json(origin, 503, { error: "X API access is not configured" })
   if (!env.X_IMPORT_RATE_LIMITER) return json(origin, 503, { error: "X import rate limiting is not configured" })
+  let authenticated = false
+  try {
+    authenticated = await verifyAccess(request, env, fetcher)
+  } catch (caught) {
+    if (caught instanceof Error && caught.message === "access-not-configured") return json(origin, 503, { error: "Cloudflare Access validation is not configured" })
+    return json(origin, 401, { error: "Cloudflare Access authentication failed" })
+  }
+  if (!authenticated) return json(origin, 401, { error: "Cloudflare Access authentication required" })
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return json(origin, 415, { error: "Content-Type must be application/json" })
   const length = Number(request.headers.get("content-length"))
   if (Number.isFinite(length) && length > MAX_BODY_BYTES) return json(origin, 413, { error: "Request is too large" })
