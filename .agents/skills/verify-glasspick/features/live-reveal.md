@@ -48,13 +48,18 @@ Preconditions:
   proof - a `location.hash` assertion alone misses the old anchor-nav bug.
 - Countdown asserts should compare text shape (digits/round), not exact
   seconds remaining, which races the capture.
-- The countdown phase only lasts until the round is due (~15s after the link
-  was minted). `main#live-reveal` mounts in every phase, so wait on
-  `.countdown-readout` for countdown evidence and be ready to land straight on
-  winners; mint a fresh link and nav immediately to catch the countdown.
-- Winners need live drand relays: if both stay unreachable past a ~30s grace
-  period (or ~10s when the schedule sync itself fails) the page lands on an
-  `unavailable` phase showing `.notice-warn`, a `#manual-beacon` form, and
-  `Retry relays` - a real terminal state, not a hang. Do not sit in a
-  `.winner-reveal` wait through an offline run; pass `--timeout` above the
-  helper's 15s default to cover the grace window.
+- The countdown phase only lasts until the round is due - approximately 15s
+  after commitment when the link is copied and opened immediately.
+  Every delay shortens it.
+  `main#live-reveal` mounts in every phase, so wait on `.countdown-readout`
+  for countdown evidence and be ready to land straight on winners; mint a
+  fresh link and nav immediately to catch the countdown.
+- Winners need exact-round consensus from both live drand relays.
+  If either relay stays unreachable through a ~30s grace period, or the
+  initial schedule sync never succeeds inside ~10s, the page lands on an
+  `unavailable` phase showing `.notice-warn`, a `#manual-beacon` textarea, and
+  `Retry relays` - a real terminal state, not a hang.
+  A wrong round or disagreement between two answering relays instead lands
+  immediately on the `mismatch` phase with a `.notice-fail` alert.
+  Do not sit in a `.winner-reveal` wait through an offline run; use
+  `--timeout 45000` to cover the grace window.

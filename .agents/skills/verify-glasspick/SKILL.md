@@ -59,7 +59,8 @@ profile - see Cleanup).
 
 ## Drive
 
-Every user route is a URL fragment; navigation is a page load:
+Every user route is a URL fragment; `nav` issues a `Page.navigate`, and
+hash-only changes are same-document navigations:
 
 ```bash
 node .agents/skills/verify-glasspick/gp-verify.mjs nav "http://localhost:4173/#design-system"
