@@ -1,8 +1,8 @@
 # Verify a record
 
-Verify lets a user open a `#gp1=` proof link or paste a saved record and check
-that the committed draw reproduces the recorded winners; malformed links get a
-human-readable error instead of a browser exception.
+Verify lets a user open a `#gp1=` proof link or supply a saved record by paste
+or upload, then check that the committed draw reproduces the recorded winners;
+malformed links get a human-readable error instead of a browser exception.
 
 ## Sub-features
 
@@ -10,19 +10,21 @@ human-readable error instead of a browser exception.
   the Verify panel; a `stub` shows `Privacy-safe proof for round <n>` in a
   `.notice-info` block (no `role="alert"` - wait on `.notice-info` or the
   text, never the alert) and waits for the matching pasted JSON record.
-- `verify-manual` accepts a pasted record and reports a three-state verdict:
-  `Verified against the public beacon`, `Locally consistent, beacon
+- `verify-manual` accepts a pasted or uploaded record and reports a three-state
+  verdict: `Verified against the public beacon`, `Locally consistent, beacon
   unavailable`, or `Verification failed`, with per-check rows labelled Pass,
-  Fail, or `Not confirmed` for indeterminate checks. The verdict `<h2>`
-  prefixes an icon glyph (`✓`/`!`/`×`) to the headline - assert with
-  `includes`, not exact equality.
+  Fail, or `Not confirmed` for indeterminate checks.
+  The verdict `<h2>` prefixes an icon glyph (`✓`/`!`/`×`) to the headline -
+  assert with `includes`, not exact equality.
 - `verify-badlink` shows one clean alert for a damaged or incomplete link.
 
 ## How to get to it (user POV)
 
 - Follow a `#gp1=<envelope>` link shared after a draw.
 - Choose the `Verify` nav button and paste a saved record into the
-  `Draw record JSON` textarea (the footer has no Verify entry).
+  `Draw record JSON` textarea, or upload a JSON file there.
+  Uploading fills the textarea; it does not submit.
+  The footer has no Verify entry.
 
 ## Driving it with gp-verify
 
@@ -35,11 +37,12 @@ Preconditions:
   `eval "document.querySelector('[role=alert]').textContent"` equals
   `Invalid GlassPick link: the link is damaged or incomplete` - exactly one
   alert element (`eval "document.querySelectorAll('[role=alert]').length"` is
-  `1`), and no raw `atob`/`JSON`/`DOMException` text appears.
+  `1`), and no raw `atob`/`DOMException`/stack text appears.
   `shot .scratch/verify/<run>/verify-badlink.png`.
 - **Manual verify.** `nav "http://localhost:4173/"` after clearing hash state
-  (fresh profile or `sw-clear`), fill the `Draw record JSON` textarea, choose
-  `Verify`; assert the verdict `<h2>` chip text and `shot` it.
+  (fresh profile or `sw-clear`), click the main-nav `Verify` button, fill the
+  `Draw record JSON` textarea, then choose the Verify panel's submit `Verify`
+  button; assert the verdict `<h2>` chip text and `shot` it.
 - **Full link auto-verify.** `nav` a `#gp1=` full-record link; the verdict
   `h2` becomes `Verified against the public beacon` with no paste. This
   headline needs the drand relay fetch - offline or flaky runs land on

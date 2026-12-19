@@ -1,8 +1,8 @@
 # Create a draw
 
 Create a draw takes a pasted entrant list, commits to a public drand beacon
-round, and locks the commitment so a refresh or a shared live link reproduces
-the same pending draw.
+round, and locks the commitment so a refresh restores the pending state or a
+shared live link opens the same committed draw on the reveal route.
 
 ## Sub-features
 
@@ -38,8 +38,10 @@ Preconditions:
   stored round and compare to the first capture. A stored
   `glasspick-record-v1` also restores - to the `Draw complete` view, which
   wins over pending state.
-- **Reset.** Click `Cancel` (pending view) or `New draw` (record view); assert
-  the textarea view returns and `glasspick-pending-v2` is gone.
+- **Reset.** Click `Cancel` (pending view) or `New draw` (record view).
+  Then `wait` for the textarea view to return and for the prior state's
+  storage key to disappear (`glasspick-pending-v2` or `glasspick-record-v1`).
+  Storage cleanup is asynchronous.
 
 ## Gotchas
 
@@ -55,6 +57,10 @@ Preconditions:
 - A reused profile showing `Commitment locked` (or `Draw complete`) is
   leftover `glasspick-pending-v2`/`glasspick-record-v1` state, not a bug -
   run `sw-clear` or use a fresh profile before calling entry broken.
-- The committed round is picked ~5 quicknet rounds out (3s each), so `Run draw`
-  unlocks roughly 15s after commit; assert `Available in Ns` disables the
-  button rather than racing it.
+- The committed round is targeted ~5 quicknet rounds out, then revalidated for
+  up to 3 attempts until a 3-round safety margin remains.
+  `Run draw` can unlock in materially less than 15s on a slow commit; assert
+  `Available in Ns` disables the button rather than racing it.
+  Relay errors reject commitment creation immediately.
+  Exhausting the safety-margin retries throws `Could not guarantee a future
+  Quicknet round after 3 attempts. Try creating the commitment again.`
