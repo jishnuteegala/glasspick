@@ -23,8 +23,9 @@ Preconditions:
 
 - A real `#gpp1=` URL from the share recipe (the envelope is the only way in).
 
-- **Countdown.** `nav` to the `#gpp1=` URL, `wait "!!document.getElementById('live-reveal')"`,
-  `eval` `.countdown-number` (monospace digits matching
+- **Countdown.** `nav` to the `#gpp1=` URL, then
+  `wait "!!document.querySelector('.countdown-readout')"` before evaluating
+  `.countdown-number` (monospace digits matching
   `/^\d{1,2}(:\d{2}){0,2}$/` - the regex caps at 99h, which covers any
   app-minted link's ~15s window; hand-built far-future envelopes can exceed
   it) and `h1.reveal-round` (`Quicknet round <n>`),
@@ -34,11 +35,16 @@ Preconditions:
   `eval "document.activeElement.id"` is `live-reveal`; `shot` focus on the
   reveal.
 - **Winners.** Just wait: the committed round sits ~5 quicknet rounds (~15s)
-  out and the page polls every 2s. `wait "!!document.querySelector('.winner-reveal')"`
-  with a generous timeout, then `eval` the `.winner-list` names and the
+  out and the page polls every 2s.
+  `wait "!!document.querySelector('.winner-reveal,.notice-warn,.notice-fail')" --timeout 60000`;
+  the combined predicate has three mutually exclusive terminal meanings.
+  If `.winner-reveal` appears, `eval` the `.winner-list` names and the
   `Winner: @name` live-region text (`Winners: @a, @b` when the draw has more
   than one winner - assert the `Winners?: ` form, not a literal `Winner: `
-  prefix); `shot` it.
+  prefix), then `shot` it.
+  If `.notice-warn` or `.notice-fail` appears instead, `eval` the notice text,
+  capture the terminal relay state with `shot`, and do not evaluate
+  `.winner-list`.
 
 ## Gotchas
 
@@ -55,11 +61,15 @@ Preconditions:
   for countdown evidence and be ready to land straight on winners; mint a
   fresh link and nav immediately to catch the countdown.
 - Winners need exact-round consensus from both live drand relays.
-  If either relay stays unreachable through a ~30s grace period, or the
-  initial schedule sync never succeeds inside ~10s, the page lands on an
-  `unavailable` phase showing `.notice-warn`, a `#manual-beacon` textarea, and
-  `Retry relays` - a real terminal state, not a hang.
-  A wrong round or disagreement between two answering relays instead lands
-  immediately on the `mismatch` phase with a `.notice-fail` alert.
-  Do not sit in a `.winner-reveal` wait through an offline run; use
-  `--timeout 45000` to cover the grace window.
+  If either relay stays unreachable through a ~30s grace period, or neither
+  the chain-info nor latest-round synchronization succeeds inside ~10s, the
+  page lands on an `unavailable` phase showing `.notice-warn`, a
+  `#manual-beacon` textarea, and `Retry relays` - a real terminal state, not a
+  hang.
+  A wrong round lands on the `mismatch` phase with a `.notice-fail` alert when
+  every relay failure is a mismatch.
+  Disagreement between two answering relays is always a mismatch.
+  An outage mixed with a wrong-round response is classified as unavailable instead.
+  Do not sit in a winner-only wait through an offline run; wait for the winner
+  or a terminal notice with `--timeout 60000` to cover the countdown, grace
+  window, poll interval, and relay timeout.
