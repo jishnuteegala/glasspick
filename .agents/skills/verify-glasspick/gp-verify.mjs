@@ -7,6 +7,7 @@
 //   node gp-verify.mjs doctor [--app <url>] [--cdp <port>]
 //   node gp-verify.mjs chrome-start [--cdp <port>] [--profile <dir>] [--chrome <path>]
 //   node gp-verify.mjs chrome-stop [--cdp <port>]
+//   node gp-verify.mjs copy-link <button-label> <hash-prefix> [--app <url>] [--cdp <port>]
 //   node gp-verify.mjs nav <url> [--cdp <port>]
 //   node gp-verify.mjs wait <js-predicate> [--timeout <ms>] [--cdp <port>]
 //   node gp-verify.mjs eval <js-expression> [--cdp <port>]
@@ -120,6 +121,7 @@ async function page(cdp) {
   });
   await cdp.send("Page.enable", {}, sessionId);
   await cdp.send("Runtime.enable", {}, sessionId);
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
   return { sessionId, targetId };
 }
 
@@ -215,6 +217,104 @@ const commands = {
     await cdp.send("Browser.close").catch(() => {});
     cdp.close();
     console.log("chrome stopped");
+  },
+
+  async "copy-link"() {
+    const label = pos[0];
+    const hashPrefix = pos[1];
+    if (!label || !hashPrefix) fail("copy-link requires a button label and hash prefix");
+    if (!["#gpp1=", "#gp1="].includes(hashPrefix)) fail(`unsupported hash prefix: ${hashPrefix}`);
+    let origin;
+    try {
+      origin = new URL(APP).origin;
+    } catch {
+      fail(`invalid --app url: ${APP}`);
+    }
+    const cdp = await Cdp.connect();
+    const { sessionId } = await page(cdp);
+    for (const name of ["clipboard-read", "clipboard-write"]) {
+      await cdp.send("Browser.setPermission", {
+        permission: { name },
+        setting: "granted",
+        origin,
+      });
+    }
+    let result;
+    try {
+      result = await evalIn(
+        cdp,
+        sessionId,
+        `(async () => {
+        try {
+          const wanted = ${JSON.stringify(label)};
+          const expectedHash = ${JSON.stringify(hashPrefix)};
+          const button = [...document.querySelectorAll("button")].find((candidate) => candidate.textContent.trim() === wanted);
+          if (!button) throw new Error("copy button not found: " + wanted);
+          if (button.disabled) throw new Error("copy button is disabled: " + wanted);
+          if ([...document.querySelectorAll("button")].some((candidate) => candidate.textContent.trim() === "Copied"))
+            throw new Error("copy feedback is already active; wait for it to revert");
+          const sentinel = "gp-verify-clipboard-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+          const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const readClipboard = async () => {
+            try {
+              return await navigator.clipboard.readText();
+            } catch {
+              return null;
+            }
+          };
+          await navigator.clipboard.writeText(sentinel);
+          const sentinelDeadline = Date.now() + 3000;
+          while ((await readClipboard()) !== sentinel) {
+            if (Date.now() > sentinelDeadline) throw new Error("clipboard sentinel did not commit");
+            await pause(25);
+          }
+          button.click();
+          const feedbackDeadline = Date.now() + 3000;
+          while (![...document.querySelectorAll("button")].some((candidate) => candidate.textContent.trim() === "Copied")) {
+            if (Date.now() > feedbackDeadline) throw new Error("copy feedback did not appear");
+            await pause(25);
+          }
+          let text = null;
+          const clipboardDeadline = Date.now() + 3000;
+          while (text === null) {
+            const current = await readClipboard();
+            if (current !== null && current !== sentinel) text = current;
+            if (text === null) {
+              if (Date.now() > clipboardDeadline) throw new Error("clipboard did not change after copy");
+              await pause(25);
+            }
+          }
+          if (text.length === 0) throw new Error("clipboard copy produced empty text");
+          if (text.length > 16000) throw new Error("clipboard copy produced an overlong link");
+          let url;
+          try {
+            url = new URL(text);
+          } catch {
+            throw new Error("clipboard copy did not produce a URL");
+          }
+          if (url.origin !== window.location.origin) throw new Error("clipboard copy produced a cross-origin URL");
+          if (!url.hash.startsWith(expectedHash)) throw new Error("clipboard copy produced the wrong link envelope");
+          return {
+            ok: true,
+            result: {
+              feedback: "Copied",
+              text,
+            },
+          };
+        } catch (error) {
+          return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        }
+        })()`
+      );
+    } finally {
+      cdp.close();
+    }
+    if (!result?.ok) {
+      console.error(`gp-verify: ${result?.error ?? "copy-link failed"}`);
+      process.exitCode = 1;
+    } else {
+      console.log(JSON.stringify(result.result, null, 2));
+    }
   },
 
   async nav() {

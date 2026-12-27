@@ -35,36 +35,58 @@ Preconditions:
   directly).
   For stub and full links, also wait for `Run draw` and complete the draw so
   `glasspick-record-v1` exists.
-- For real clipboard reads, launch Chrome with clipboard permissions; the
-  feedback assertion needs only the label change, not the OS clipboard.
+- For real-copy success proofs, use the exact button label and expected envelope prefix with `copy-link`:
+
+  ```bash
+  node .agents/skills/verify-glasspick/gp-verify.mjs copy-link "Copy entrant-revealing live link" "#gpp1="
+  ```
+
+  Use `#gpp1=` only for `Copy entrant-revealing live link`.
+  Use `#gp1=` for both `Copy privacy-safe link` and `Copy full record link`.
+  The command grants clipboard access inside its own CDP session, commits a unique clipboard sentinel, clicks the button, waits for `Copied`, polls until the clipboard changes away from the sentinel, validates the link shape and expected envelope, and prints JSON.
+  Do not split a real copy and its clipboard read across separate `eval` invocations.
+  Chromium drops the permission overrides when the helper process exits.
 
 - **Disclosure.** `eval` the live-link control: it must stay unavailable until
   the disclosure checkbox is checked; check it, then assert the button's
   `disabled` attribute clears.
-- **Copy + feedback.** Click the copy button, `wait` for a button whose text is
-  `Copied`, `shot` the state. The `Copied` label reverts after ~2s - capture
-  promptly.
-- **Link shape.** The produced link is never rendered in the DOM - clipboard
-  only. Inject a stub before clicking:
-  `eval "navigator.clipboard.writeText = t => (window.__copied = t, Promise.resolve())"`,
-  then `eval "window.__copied"` and assert it starts `http://localhost:4173/#gpp1=`
-  or `http://localhost:4173/#gp1=` and the whole URL is at most 16000 chars
+- **Copy + feedback.** Run `copy-link` with the exact button label and envelope prefix.
+  The command fails if the `Copied` feedback does not appear, so its JSON output is the feedback proof.
+  Capture promptly if a screenshot is needed because the `Copied` label reverts after ~2s.
+- **Link shape.** The produced link is never rendered in the DOM - clipboard only.
+  Parse `text` from the `copy-link` JSON stdout.
+  A live link must start `http://localhost:4173/#gpp1=`.
+  Stub and full links must start `http://localhost:4173/#gp1=`.
+  The whole URL must be at most 16000 chars
   (the app rejects only a full URL over 16000; the envelope layer bounds the
-  payload the same way). Capture the full
-  `window.__copied` string for downstream recipes - a truncated value is a
-  damaged link by definition.
-  Hash-only `nav` calls are same-document navigations, so re-injection is only
-  required after a full load or reload; re-injecting before every copy is
-  still safe.
-  Reset `window.__copied` before each click so stale success data cannot pass
-  a failed write.
+  payload the same way).
+  Capture the full URL for downstream recipes - a truncated value is a damaged
+  link by definition.
+  The command requires the clipboard to move from its unique sentinel to a non-empty same-origin URL with the expected envelope before exiting zero, so stale success data cannot satisfy the proof.
+- **Negative copy.** After a successful copy, first wait for the original enabled button label to return:
+
+  ```bash
+  node .agents/skills/verify-glasspick/gp-verify.mjs wait "[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Copy entrant-revealing live link' && !b.disabled)" --timeout 5000
+  ```
+
+  Then click that exact label in an ordinary `eval`, without the `copy-link` clipboard grant:
+
+  ```bash
+  node .agents/skills/verify-glasspick/gp-verify.mjs eval "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Copy entrant-revealing live link')?.click()"
+  ```
+
+  Wait for `[role=alert]` to include `Could not copy the link to the clipboard`.
+  Finally assert zero buttons read `Copied`.
+  Use the corresponding original label when proving the stub or full-link failure path.
 
 ## Gotchas
 
-- The clipboard write itself can throw in headless Chrome (`Document is not
-  focused`); the app normalizes that to `Could not copy the link to the
-  clipboard`. Either grant clipboard/focus to prove success, or assert the
-  normalized error to prove the failure path - do not mix the two.
+- An ordinary `eval` click outside `copy-link` does not carry the clipboard
+  grant, even in the same browser.
+  The helper's focus emulation makes the real write fail with `Write permission denied`.
+  The app normalizes that to `Could not copy the link to the clipboard`.
+  Use `copy-link` for success proofs and the sequenced ordinary `eval` click above for the
+  normalized failure proof - do not mix the two.
 - Within the pending/record share surfaces there is one `[role=alert]` notice
   driven by one error state; a failed copy overwrites its text.
   The app shell can independently show a malformed-link route alert, and

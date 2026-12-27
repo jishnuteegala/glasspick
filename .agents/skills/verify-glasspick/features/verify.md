@@ -41,11 +41,16 @@ Preconditions:
   `shot .scratch/verify/<run>/verify-badlink.png`.
 - **Manual verify.** `nav "http://localhost:4173/"` after clearing hash state
   (fresh profile or `sw-clear`), click the main-nav `Verify` button, fill the
-  `Draw record JSON` textarea, then choose the Verify panel's submit `Verify`
-  button; assert the verdict `<h2>` chip text and `shot` it.
-- **Full link auto-verify.** `nav` a `#gp1=` full-record link; the verdict
-  `h2` becomes `Verified against the public beacon` with no paste. This
-  headline needs the drand relay fetch - offline or flaky runs land on
+  `Draw record JSON` textarea through the native textarea setter and dispatch
+  `input` because the control is React-controlled, then choose the submit
+  button inside `main` whose exact text is `Verify` - the header nav button
+  has the same label.
+  Assert the verdict `<h2>` chip text and `shot` it.
+- **Full link auto-verify.** Capture a `#gp1=` full-record link through the
+  share-links recipe, then `nav` to it; the verdict `h2` becomes
+  `Verified against the public beacon` with no paste.
+  This headline needs the
+  drand relay fetch - offline or flaky runs land on
   `Locally consistent, beacon unavailable`, which is a pass on a degraded
   path, not a failure.
 

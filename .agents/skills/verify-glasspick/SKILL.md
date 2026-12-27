@@ -123,12 +123,18 @@ node .agents/skills/verify-glasspick/gp-verify.mjs <command> [--app url] [--cdp 
   doctor                                  app + CDP health check
   chrome-start [--profile dir] [--chrome path]   detached isolated headless Chrome
   chrome-stop                             Browser.close over CDP
+  copy-link <button-label> <hash-prefix>  real clipboard copy + Copied feedback proof
   nav <url>                               navigate the run's page, wait for load
   wait <js-predicate>                     poll until true (default 15s)
   eval <js-expression>                    print JSON of the page-side result
   shot <outfile.png>                      full-viewport PNG, creates parent dirs
   sw-clear                                clear storage + service worker for --app origin
 ```
+
+`copy-link` is the real clipboard success path.
+It grants clipboard read/write for `--app` inside its own CDP session, commits a unique clipboard sentinel, clicks the exact button label, waits for `Copied`, polls until the clipboard changes away from the sentinel, validates the non-empty same-origin URL and expected envelope before that session closes, and prints JSON.
+Chromium drops those permission overrides when the helper process exits, so do not split a real copy and its clipboard read across separate `eval` invocations.
+Every page attachment also enables focus emulation because each helper invocation uses a fresh CDP session and an unemulated headless page reports `document.hasFocus() === false`.
 
 The helper resolves Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`
 by default; override with `--chrome` or `GLASSPICK_VERIFY_CHROME` on other
